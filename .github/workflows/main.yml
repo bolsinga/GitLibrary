@@ -30,3 +30,16 @@ jobs:
       run: swift test -v -Xswiftc -warnings-as-errors
     - name: Build iOS / macOS
       run: xcodebuild -verbose -skipPackagePluginValidation -scheme GitLibrary -destination "generic/platform=iOS Simulator" -destination "generic/platform=macOS"
+
+  linux:
+    runs-on: ubuntu-latest
+    container: swift:6.4
+
+    steps:
+    - uses: actions/checkout@v7
+    - name: Swift Version
+      run: swift --version
+    - name: Build
+      run: swift build -v
+    - name: Test
+      run: swift test -v

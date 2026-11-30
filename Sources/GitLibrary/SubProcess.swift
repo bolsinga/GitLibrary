@@ -6,10 +6,15 @@
 //
 
 import Foundation
-import System
 
 #if canImport(Subprocess)
   import Subprocess
+
+  #if canImport(System)
+    import System
+  #else
+    import SystemPackage
+  #endif
 
   extension TerminationStatus {
     fileprivate var code: Code {
@@ -28,10 +33,7 @@ import System
       private let workingDirectory: FilePath
 
       init(directory: URL, suppressStandardErr: Bool = false) {
-        guard let directoryPath = FilePath(directory) else {
-          preconditionFailure("directory cannot be made into FilePath")
-        }
-        self.workingDirectory = directoryPath
+        self.workingDirectory = FilePath(directory.path(percentEncoded: false))
       }
 
       @discardableResult
