@@ -32,6 +32,20 @@ import Foundation
 
       private let workingDirectory: FilePath
 
+      /// Runs `body`, which ends the process when the task is cancelled. That is reported as the
+      /// process being signaled, so a cancelled task throws `CancellationError` and not a git error.
+      private static func cancellable<T>(_ body: () async throws -> T) async throws -> T {
+        let result: T
+        do {
+          result = try await body()
+        } catch {
+          if Task.isCancelled { throw CancellationError() }
+          throw error
+        }
+        if Task.isCancelled { throw CancellationError() }
+        return result
+      }
+
       init(directory: URL, suppressStandardErr: Bool = false) {
         self.workingDirectory = FilePath(directory.path(percentEncoded: false))
       }
@@ -40,11 +54,13 @@ import Foundation
       func gitData(_ arguments: [String], errorBuilder: (Int32) -> Error) async throws
         -> Data
       {
-        let result = try await run(
-          Self.git,
-          arguments: Arguments(arguments),
-          workingDirectory: workingDirectory,
-          output: .data(limit: .max))
+        let result = try await Self.cancellable {
+          try await run(
+            Self.git,
+            arguments: Arguments(arguments),
+            workingDirectory: workingDirectory,
+            output: .data(limit: .max))
+        }
 
         let status = result.terminationStatus
 
@@ -55,11 +71,13 @@ import Foundation
 
       @discardableResult
       func git(_ arguments: [String], errorBuilder: (Int32) -> Error) async throws -> [String] {
-        let result = try await run(
-          Self.git,
-          arguments: Arguments(arguments),
-          workingDirectory: workingDirectory,
-          output: .string(limit: .max))
+        let result = try await Self.cancellable {
+          try await run(
+            Self.git,
+            arguments: Arguments(arguments),
+            workingDirectory: workingDirectory,
+            output: .string(limit: .max))
+        }
 
         let status = result.terminationStatus
 
