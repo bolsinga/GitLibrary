@@ -2,7 +2,7 @@
 
 import PackageDescription
 
-let applePlatforms: [Platform] = [.macOS, .macCatalyst, .iOS, .tvOS]
+let applePlatforms: [Platform] = [.macOS, .iOS, .tvOS]
 
 let package = Package(
   name: "GitLibrary",

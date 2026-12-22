@@ -53,7 +53,7 @@
 #endif
 
 // This runs `ssh`, and only these can run other programs.
-#if !defined(__APPLE__) || TARGET_OS_OSX || TARGET_OS_MACCATALYST
+#if !defined(__APPLE__) || TARGET_OS_OSX
 # define GIT_SSH 1
 # define GIT_SSH_EXEC 1
 #endif
