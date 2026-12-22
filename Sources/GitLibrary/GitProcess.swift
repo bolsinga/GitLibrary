@@ -28,8 +28,13 @@ struct GitProcess: Git {
       let result = try await launch(
         tool: URL(filePath: "/usr/bin/git"), arguments: gitArguments,
         suppressStandardErr: suppressStandardErr)
-      guard result.0 == 0 else { throw errorBuilder(result.0) }
-      return result.1
+      guard result.status == 0 else {
+        throw GitCommandError(
+          arguments: arguments, status: result.status,
+          standardError: String(decoding: result.standardError, as: UTF8.self),
+          error: errorBuilder(result.status))
+      }
+      return result.standardOutput
     }
 
     @discardableResult

@@ -115,22 +115,25 @@ private func read(dispatchIO: DispatchIO, queue: DispatchQueue) async throws -> 
 ///   - tool: The tool to run.
 ///   - arguments: The command-line arguments to pass to that tool; defaults to the empty array.
 ///   - input: Data to pass to the tool’s `stdin`; defaults to empty.
-///   - suppressStandardErr: boolean to suppress the tool's `stderr`; defaults to false.
+///   - suppressStandardErr: boolean to keep the tool's `stderr` out of this process's, and capture
+///     it instead; defaults to false, which passes it through and captures nothing.
+/// - Returns: The exit status of the tool, its `stdout`, and its `stderr` when it was captured.
 func launch(
   tool: URL, arguments: [String] = [], input: Data = Data(), suppressStandardErr: Bool = false
-) async throws -> (Int32, Data) {
+) async throws -> (status: Int32, standardOutput: Data, standardError: Data) {
   #if !os(macOS)
     throw LaunchError.unimplemented
   #else
     let inputPipe = Pipe()
     let outputPipe = Pipe()
+    let errorPipe = suppressStandardErr ? Pipe() : nil
 
     let proc = Process()
     proc.executableURL = tool
     proc.arguments = arguments
     proc.standardInput = inputPipe
     proc.standardOutput = outputPipe
-    if suppressStandardErr { proc.standardError = nil }
+    if let errorPipe { proc.standardError = errorPipe }
 
     // All three tasks must return, and each returns one of these.
     // This enum is used with associated types since it seemed the
@@ -140,6 +143,7 @@ func launch(
       case terminate(Int32)
       case write
       case read(Data)
+      case readError(Data)
     }
 
     // If you write to a pipe whose remote end has closed, the OS raises a
@@ -150,8 +154,10 @@ func launch(
     let fcntlResult = fcntl(inputPipe.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
     guard fcntlResult >= 0 else { throw posixErr(errno) }
 
-    return try await withThrowingTaskGroup(of: LaunchResult.self, returning: (Int32, Data).self) {
-      group in
+    return try await withThrowingTaskGroup(
+      of: LaunchResult.self,
+      returning: (status: Int32, standardOutput: Data, standardError: Data).self
+    ) { group in
 
       // These group tasks will throw any errors that result from launching and tracking the
       // subprocess. The return value from the tool is return from the task group.
@@ -174,8 +180,17 @@ func launch(
         return .read(data)
       }
 
-      // This is the return value from the tool, and its standard out as Data.
-      var result: (status: Int32, data: Data) = (0, Data())
+      if let errorPipe {
+        group.addTask {
+          let queue = DispatchQueue.global()
+          let readIO = DispatchIO(readingPipe: errorPipe, queue: queue)
+          let data = try await read(dispatchIO: readIO, queue: queue)
+          return .readError(data)
+        }
+      }
+
+      // This is the return value from the tool, and its standard out and standard error as Data.
+      var result: (status: Int32, standardOutput: Data, standardError: Data) = (0, Data(), Data())
 
       // Build the return value from the tasks' results.
       for try await launchResult in group {
@@ -185,7 +200,9 @@ func launch(
         case .write:
           break
         case .read(let data):
-          result.data = data
+          result.standardOutput = data
+        case .readError(let data):
+          result.standardError = data
         }
       }
 
