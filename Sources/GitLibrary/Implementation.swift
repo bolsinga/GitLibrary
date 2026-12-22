@@ -9,9 +9,13 @@ import Foundation
 
 public enum Implementation {
   /// Uses libgit2 and runs no processes, so it works where git is not installed.
-  /// `directory` must be the top of the repository. `gc` is not available, and neither are remotes
-  /// that need credentials, other than those `ssh` finds for itself on macOS and Linux.
-  case inProcess(directory: URL)
+  /// `directory` must be the top of the repository. `gc` is not available.
+  ///
+  /// `credentials` is asked before each push to an `http` or `https` remote, with its URL, and what it
+  /// throws is thrown by the push. They are sent only if the remote wants them, and only to its host.
+  /// Logins that git has saved are not used. `ssh` remotes use what `ssh` finds for itself, and are
+  /// only available on macOS and Linux.
+  case inProcess(directory: URL, credentials: GitCredentials.Provider? = nil)
   case outOfProcess(directory: URL, suppressStandardErr: Bool = false)
   case subProcess(directory: URL, suppressStandardErr: Bool = false)
 }
@@ -19,8 +23,8 @@ public enum Implementation {
 extension Implementation {
   public func create() -> any Git {
     switch self {
-    case .inProcess(let directory):
-      GitLibGit2(directory: directory)
+    case .inProcess(let directory, let credentials):
+      GitLibGit2(directory: directory, credentials: credentials)
     case .outOfProcess(let directory, let suppressStandardErr):
       GitProcess(directory: directory, suppressStandardErr: suppressStandardErr)
 
