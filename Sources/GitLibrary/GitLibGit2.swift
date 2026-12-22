@@ -32,9 +32,11 @@ actor GitLibGit2: Git {
   nonisolated var unownedExecutor: UnownedSerialExecutor { executor.asUnownedSerialExecutor() }
 
   private let directory: URL
+  private let credentials: GitCredentials.Provider?
 
-  init(directory: URL) {
+  init(directory: URL, credentials: GitCredentials.Provider? = nil) {
     self.directory = directory
+    self.credentials = credentials
   }
 
   /// Runs `body` with the repository, and throws its errors as those of the git command with
@@ -78,12 +80,25 @@ actor GitLibGit2: Git {
     try perform(["tag", name], errorBuilder: GitError.tag) { try $0.createTag(named: name) }
   }
 
-  func push() throws {
-    try perform(["push"], errorBuilder: GitError.push) { try $0.pushCurrentBranch() }
+  func push() async throws {
+    try await push(["push"], errorBuilder: GitError.push) { try $0.currentBranchPush() }
   }
 
-  func pushTags() throws {
-    try perform(["push", "--tags"], errorBuilder: GitError.pushTags) { try $0.pushTags() }
+  func pushTags() async throws {
+    try await push(["push", "--tags"], errorBuilder: GitError.pushTags) { try $0.tagsPush() }
+  }
+
+  /// Finds what to push, gets the credentials for where it goes, and then pushes it. libgit2 asks for
+  /// credentials in the middle of a push, where it is not possible to wait for them.
+  private func push(
+    _ arguments: [String], errorBuilder: (Int32) -> any Error, _ push: (LibGit2) throws -> Push
+  ) async throws {
+    let push = try perform(arguments, errorBuilder: errorBuilder, push)
+    var login: GitCredentials?
+    if let credentials, let url = push.loginURL {
+      login = try await credentials(url)
+    }
+    try perform(arguments, errorBuilder: errorBuilder) { try $0.push(push, credentials: login) }
   }
 
   func diff() throws {
