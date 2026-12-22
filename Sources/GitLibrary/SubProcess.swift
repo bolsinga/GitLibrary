@@ -59,12 +59,17 @@ import Foundation
             Self.git,
             arguments: Arguments(arguments),
             workingDirectory: workingDirectory,
-            output: .data(limit: .max))
+            output: .data(limit: .max),
+            error: .string(limit: .max))
         }
 
         let status = result.terminationStatus
 
-        guard status.isSuccess else { throw errorBuilder(status.code) }
+        guard status.isSuccess else {
+          throw GitCommandError(
+            arguments: arguments, status: status.code,
+            standardError: result.standardError, error: errorBuilder(status.code))
+        }
 
         return result.standardOutput
       }
@@ -76,12 +81,17 @@ import Foundation
             Self.git,
             arguments: Arguments(arguments),
             workingDirectory: workingDirectory,
-            output: .string(limit: .max))
+            output: .string(limit: .max),
+            error: .string(limit: .max))
         }
 
         let status = result.terminationStatus
 
-        guard status.isSuccess else { throw errorBuilder(status.code) }
+        guard status.isSuccess else {
+          throw GitCommandError(
+            arguments: arguments, status: status.code,
+            standardError: result.standardError, error: errorBuilder(status.code))
+        }
 
         return result.standardOutput.components(separatedBy: "\n").filter { !$0.isEmpty }
       }
