@@ -12,6 +12,8 @@ jobs:
 
     steps:
     - uses: actions/checkout@v7
+      with:
+        submodules: true
     - name: sw_vers
       run: sw_vers
     - name: Available Xcodes
@@ -39,6 +41,8 @@ jobs:
 
     steps:
     - uses: actions/checkout@v7
+      with:
+        submodules: true
     - name: Swift Version
       run: swift --version
     - name: Build
