@@ -81,52 +81,55 @@ actor GitLibGit2: Git {
   }
 
   func push() async throws {
-    try await transfer(["push"], errorBuilder: GitError.push) {
-      try $0.currentBranchPush()
-    } _: {
-      try $0.push($1, credentials: $2)
-    }
+    try await transfer(
+      ["push"],
+      plan: { git in try git.currentBranchPush() },
+      run: { git, push, login in try git.push(push, credentials: login) },
+      errorBuilder: GitError.push)
   }
 
   func pushTags() async throws {
-    try await transfer(["push", "--tags"], errorBuilder: GitError.pushTags) {
-      try $0.tagsPush()
-    } _: {
-      try $0.push($1, credentials: $2)
-    }
+    try await transfer(
+      ["push", "--tags"],
+      plan: { git in try git.tagsPush() },
+      run: { git, push, login in try git.push(push, credentials: login) },
+      errorBuilder: GitError.pushTags)
   }
 
   func fetch() async throws {
-    try await transfer(["fetch"], errorBuilder: GitError.fetch) {
-      try $0.defaultFetch()
-    } _: {
-      try $0.fetch($1, credentials: $2)
-    }
+    try await transfer(
+      ["fetch"],
+      plan: { git in try git.defaultFetch() },
+      run: { git, fetch, login in try git.fetch(fetch, credentials: login) },
+      errorBuilder: GitError.fetch)
   }
 
   func pull() async throws {
-    try await transfer(["pull", "--ff-only"], errorBuilder: GitError.pull) {
-      try $0.upstreamFetch()
-    } _: {
-      try $0.fetch($1, credentials: $2)
-      try $0.fastForward()
-    }
+    try await transfer(
+      ["pull", "--ff-only"],
+      plan: { git in try git.upstreamFetch() },
+      run: { git, fetch, login in
+        try git.fetch(fetch, credentials: login)
+        try git.fastForward()
+      },
+      errorBuilder: GitError.pull)
   }
 
   /// Calls `plan` for what to push or fetch, gets the credentials for where that is, and then calls
-  /// `body` with them. libgit2 asks for credentials in the middle of these, where it is not possible to
+  /// `run` with both. libgit2 asks for credentials in the middle of these, where it is not possible to
   /// wait for them.
   private func transfer(
-    _ arguments: [String], errorBuilder: (Int32) -> any Error,
+    _ arguments: [String],
     plan: (LibGit2) throws -> Transfer,
-    _ body: (LibGit2, Transfer, GitCredentials?) throws -> Void
+    run: (LibGit2, Transfer, GitCredentials?) throws -> Void,
+    errorBuilder: (Int32) -> any Error
   ) async throws {
     let transfer = try perform(arguments, errorBuilder: errorBuilder, plan)
     var login: GitCredentials?
     if let credentials, let url = transfer.loginURL {
       login = try await credentials(url)
     }
-    try perform(arguments, errorBuilder: errorBuilder) { try body($0, transfer, login) }
+    try perform(arguments, errorBuilder: errorBuilder) { git in try run(git, transfer, login) }
   }
 
   func diff() throws {
