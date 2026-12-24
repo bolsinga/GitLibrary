@@ -53,7 +53,7 @@ struct GitCommandErrorTests {
 
   #if canImport(Subprocess)
     @Test func aFailedCommandHasWhatGitSaidWithSubprocess() async throws {
-      try await failedPush { .subProcess(directory: $0, suppressStandardErr: true) }
+      try await failedPush { .subProcess(directory: $0) }
     }
   #endif
 }

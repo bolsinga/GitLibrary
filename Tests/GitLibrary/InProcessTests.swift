@@ -19,7 +19,7 @@ import Testing
     func implementation(_ directory: URL) -> Implementation {
       switch self {
       case .inProcess: .inProcess(directory: directory)
-      case .subProcess: .subProcess(directory: directory, suppressStandardErr: true)
+      case .subProcess: .subProcess(directory: directory)
       }
     }
   }

@@ -46,7 +46,7 @@ import Foundation
         return result
       }
 
-      init(directory: URL, suppressStandardErr: Bool = false) {
+      init(directory: URL) {
         self.workingDirectory = FilePath(directory.path(percentEncoded: false))
       }
 
@@ -99,9 +99,8 @@ import Foundation
 
     let implementation: Implementation
 
-    init(directory: URL, suppressStandardErr: Bool = false) {
-      self.implementation = Implementation(
-        directory: directory, suppressStandardErr: suppressStandardErr)
+    init(directory: URL) {
+      self.implementation = Implementation(directory: directory)
     }
   }
 
@@ -120,7 +119,7 @@ import Foundation
 
     let implementation: Implementation = Implementation()
 
-    init(directory: URL, suppressStandardErr: Bool = false) {}
+    init(directory: URL) {}
   }
 
 #endif
