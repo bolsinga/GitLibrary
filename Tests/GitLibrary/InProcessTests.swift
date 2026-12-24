@@ -356,6 +356,41 @@ import Testing
       await #expect(throws: GitCommandError.self) { try await git.pull() }
     }
 
+    @Test(arguments: Backend.allCases) func clone(_ backend: Backend) async throws {
+      let fixture = try await Fixture()
+      try await fixture.run("tag", "v1")
+      try await fixture.run("push", "--quiet", "--tags")
+      try await fixture.run("-C", fixture.remotePath, "symbolic-ref", "HEAD", "refs/heads/main")
+      let remote = URL(filePath: fixture.remotePath)
+
+      let directory = fixture.root.appending(path: "not there/a clone", directoryHint: .isDirectory)
+      let path = directory.path(percentEncoded: false)
+      let git = try await backend.implementation(directory).clone(from: remote)
+      #expect(try await git.status() == [])
+      #expect(try await git.tags() == ["v1"])
+      #expect(try await git.show(commit: "main", path: "file") == Data("one".utf8))
+      #expect(
+        try await fixture.run("-C", path, "rev-parse", "--abbrev-ref", "HEAD", "@{upstream}") == [
+          "main", "origin/main",
+        ])
+      let second = try await fixture.commitToRemote("two", to: "file")
+      try await git.pull()
+      #expect(try await fixture.run("-C", path, "rev-parse", "HEAD") == [second])
+
+      // It is not empty now.
+      let error = try await #require(throws: GitCommandError.self) {
+        try await backend.implementation(directory).clone(from: remote)
+      }
+      #expect(error.arguments.first == "clone")
+      #expect(try await git.status() == [])
+
+      let other = fixture.root.appending(path: "other", directoryHint: .isDirectory)
+      await #expect(throws: GitCommandError.self) {
+        try await backend.implementation(other).clone(from: URL(filePath: "/does/not/exist"))
+      }
+      #expect(!FileManager.default.fileExists(atPath: other.path(percentEncoded: false)))
+    }
+
     @Test func refusedPushesFail() async throws {
       let fixture = try await Fixture()
       // A tag that the remote has elsewhere.

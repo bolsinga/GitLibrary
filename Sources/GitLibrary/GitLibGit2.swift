@@ -46,9 +46,17 @@ actor GitLibGit2: Git {
   private func perform<T>(
     _ arguments: [String], errorBuilder: (Int32) -> any Error, _ body: (LibGit2) throws -> T
   ) throws -> T {
+    try commandErrors(arguments, errorBuilder: errorBuilder) {
+      try body(try LibGit2(directory: directory))
+    }
+  }
+
+  private func commandErrors<T>(
+    _ arguments: [String], errorBuilder: (Int32) -> any Error, _ body: () throws -> T
+  ) throws -> T {
     try Task.checkCancellation()
     do {
-      return try body(try LibGit2(directory: directory))
+      return try body()
     } catch let error as LibGit2Error {
       throw GitCommandError(
         arguments: arguments, status: error.code, standardError: error.message,
@@ -110,6 +118,17 @@ actor GitLibGit2: Git {
     } _: {
       try $0.fetch($1, credentials: $2)
       try $0.fastForward()
+    }
+  }
+
+  /// Makes the repository that the rest of this uses.
+  func clone(from url: URL, arguments: [String]) async throws {
+    var login: GitCredentials?
+    if let credentials, let url = url.loginURL {
+      login = try await credentials(url)
+    }
+    try commandErrors(arguments, errorBuilder: GitError.clone) {
+      try LibGit2.clone(from: url, to: directory, credentials: login)
     }
   }
 

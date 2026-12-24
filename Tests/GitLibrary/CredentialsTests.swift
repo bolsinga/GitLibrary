@@ -163,6 +163,35 @@ struct CredentialsTests {
       #expect(server.logins == ["me:secret"])
     }
 
+    @Test(.timeLimit(.minutes(1))) func cloneGivesCredentialsToo() async throws {
+      let server = try await Server("401 Unauthorized", "WWW-Authenticate: Basic realm=\"test\"")
+      let directory = FileManager.default.temporaryDirectory.appending(
+        path: "GitLibraryTests-\(UUID().uuidString)")
+      let implementation = Implementation.inProcess(directory: directory) { _ in
+        GitCredentials(username: "me", password: "secret")
+      }
+      let url = try #require(URL(string: server.url()))
+      let error = try await #require(throws: GitCommandError.self) {
+        try await implementation.clone(from: url)
+      }
+      #expect(error.status == GIT_EAUTH.rawValue)
+      #expect(server.logins == ["me:secret"])
+      #expect(!FileManager.default.fileExists(atPath: directory.path(percentEncoded: false)))
+    }
+
+    @Test(.timeLimit(.minutes(1))) func aPasswordInTheURLIsNotInTheError() async throws {
+      let server = try await Server("401 Unauthorized", "WWW-Authenticate: Basic realm=\"test\"")
+      let directory = FileManager.default.temporaryDirectory.appending(
+        path: "GitLibraryTests-\(UUID().uuidString)")
+      let url = try #require(URL(string: server.url(host: "me:secret@127.0.0.1")))
+      let error = try await #require(throws: GitCommandError.self) {
+        try await Implementation.inProcess(directory: directory).clone(from: url)
+      }
+      #expect(server.logins == ["me:secret"])
+      #expect(error.description.contains("me@127.0.0.1"))
+      #expect(!error.description.contains("secret"))
+    }
+
     @Test(.timeLimit(.minutes(1))) func withNoCredentialsNoneAreSent() async throws {
       let server = try await Server("401 Unauthorized", "WWW-Authenticate: Basic realm=\"test\"")
       let repository = try await TaggedRepository(origin: server.url())
