@@ -16,7 +16,6 @@ public enum Implementation {
   /// Logins that git has saved are not used. `ssh` remotes use what `ssh` finds for itself, and are
   /// only available on macOS and Linux.
   case inProcess(directory: URL, credentials: GitCredentials.Provider? = nil)
-  case outOfProcess(directory: URL, suppressStandardErr: Bool = false)
   case subProcess(directory: URL, suppressStandardErr: Bool = false)
 }
 
@@ -25,9 +24,6 @@ extension Implementation {
     switch self {
     case .inProcess(let directory, let credentials):
       GitLibGit2(directory: directory, credentials: credentials)
-    case .outOfProcess(let directory, let suppressStandardErr):
-      GitProcess(directory: directory, suppressStandardErr: suppressStandardErr)
-
     case .subProcess(let directory, let suppressStandardErr):
       SubProcess(directory: directory, suppressStandardErr: suppressStandardErr)
     }
