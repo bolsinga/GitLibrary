@@ -104,6 +104,17 @@ actor GitLibGit2: Git {
       errorBuilder: GitError.fetch)
   }
 
+  func pull() async throws {
+    try await transfer(
+      ["pull", "--ff-only"],
+      plan: { git in try git.upstreamFetch() },
+      run: { git, fetch, login in
+        try git.fetch(fetch, credentials: login)
+        try git.fastForward()
+      },
+      errorBuilder: GitError.pull)
+  }
+
   /// Calls `plan` for what to push or fetch, gets the credentials for where that is, and then calls
   /// `run` with both. libgit2 asks for credentials in the middle of these, where it is not possible to
   /// wait for them.

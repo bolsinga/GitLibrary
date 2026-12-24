@@ -16,6 +16,7 @@ enum GitError: Error {
   case push(Int32)
   case pushTags(Int32)
   case fetch(Int32)
+  case pull(Int32)
   case gc(Int32)
   case diff(Int32)
   case tags(Int32)
