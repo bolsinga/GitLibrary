@@ -81,24 +81,43 @@ actor GitLibGit2: Git {
   }
 
   func push() async throws {
-    try await push(["push"], errorBuilder: GitError.push) { try $0.currentBranchPush() }
+    try await transfer(["push"], errorBuilder: GitError.push) {
+      try $0.currentBranchPush()
+    } _: {
+      try $0.push($1, credentials: $2)
+    }
   }
 
   func pushTags() async throws {
-    try await push(["push", "--tags"], errorBuilder: GitError.pushTags) { try $0.tagsPush() }
+    try await transfer(["push", "--tags"], errorBuilder: GitError.pushTags) {
+      try $0.tagsPush()
+    } _: {
+      try $0.push($1, credentials: $2)
+    }
   }
 
-  /// Finds what to push, gets the credentials for where it goes, and then pushes it. libgit2 asks for
-  /// credentials in the middle of a push, where it is not possible to wait for them.
-  private func push(
-    _ arguments: [String], errorBuilder: (Int32) -> any Error, _ push: (LibGit2) throws -> Push
+  func fetch() async throws {
+    try await transfer(["fetch"], errorBuilder: GitError.fetch) {
+      try $0.defaultFetch()
+    } _: {
+      try $0.fetch($1, credentials: $2)
+    }
+  }
+
+  /// Calls `plan` for what to push or fetch, gets the credentials for where that is, and then calls
+  /// `body` with them. libgit2 asks for credentials in the middle of these, where it is not possible to
+  /// wait for them.
+  private func transfer(
+    _ arguments: [String], errorBuilder: (Int32) -> any Error,
+    plan: (LibGit2) throws -> Transfer,
+    _ body: (LibGit2, Transfer, GitCredentials?) throws -> Void
   ) async throws {
-    let push = try perform(arguments, errorBuilder: errorBuilder, push)
+    let transfer = try perform(arguments, errorBuilder: errorBuilder, plan)
     var login: GitCredentials?
-    if let credentials, let url = push.loginURL {
+    if let credentials, let url = transfer.loginURL {
       login = try await credentials(url)
     }
-    try perform(arguments, errorBuilder: errorBuilder) { try $0.push(push, credentials: login) }
+    try perform(arguments, errorBuilder: errorBuilder) { try body($0, transfer, login) }
   }
 
   func diff() throws {

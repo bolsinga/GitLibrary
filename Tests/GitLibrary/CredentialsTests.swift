@@ -65,8 +65,7 @@ struct CredentialsTests {
       ("ssh://git@example.com/a.git", false), ("git@example.com:a.git", false),
       ("/a/path.git", false), ("file:///a/path.git", false),
     ] {
-      let push = Push(refspecs: [], remote: "origin", url: URL(string: url))
-      #expect((push.loginURL != nil) == asks, "\(url)")
+      #expect((URL(string: url)?.loginURL != nil) == asks, "\(url)")
     }
   }
 
@@ -152,6 +151,15 @@ struct CredentialsTests {
       #expect(error.status == GIT_EAUTH.rawValue)
       #expect(error.standardError == "'origin' did not accept the credentials")
       #expect(asked.withLock { $0 } == [URL(string: server.url())])
+      #expect(server.logins == ["me:secret"])
+    }
+
+    @Test(.timeLimit(.minutes(1))) func fetchGivesCredentialsToo() async throws {
+      let server = try await Server("401 Unauthorized", "WWW-Authenticate: Basic realm=\"test\"")
+      let repository = try await TaggedRepository(origin: server.url())
+      let git = repository.git { _ in GitCredentials(username: "me", password: "secret") }
+      let error = try await #require(throws: GitCommandError.self) { try await git.fetch() }
+      #expect(error.description.hasPrefix("git fetch failed (fetch(-16)): "))
       #expect(server.logins == ["me:secret"])
     }
 

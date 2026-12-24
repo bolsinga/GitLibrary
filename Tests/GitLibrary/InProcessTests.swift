@@ -11,6 +11,25 @@ import Testing
 @testable import GitLibrary
 
 #if canImport(Subprocess)
+  /// Each of the implementations, which must do the same.
+  enum Backend: CaseIterable {
+    case inProcess
+    #if os(macOS)
+      case outOfProcess
+    #endif
+    case subProcess
+
+    func implementation(_ directory: URL) -> Implementation {
+      switch self {
+      case .inProcess: .inProcess(directory: directory)
+      #if os(macOS)
+        case .outOfProcess: .outOfProcess(directory: directory, suppressStandardErr: true)
+      #endif
+      case .subProcess: .subProcess(directory: directory, suppressStandardErr: true)
+      }
+    }
+  }
+
   /// Does things in process, and checks them against git itself.
   struct InProcessTests {
     /// A repository with a commit on `main` of `file`, that tracks a bare repository.
@@ -48,6 +67,23 @@ import Testing
       @discardableResult
       func run(_ arguments: String...) async throws -> [String] {
         try await real.implementation.git(arguments) { GitError.status($0) }
+      }
+
+      /// Commits a change of `name` to the remote's `main`, from another clone. Returns its hash.
+      func commitToRemote(_ string: String, to name: String, tag: String? = nil) async throws
+        -> String
+      {
+        let other = root.appending(path: "other-\(UUID().uuidString)")
+        let path = other.path(percentEncoded: false)
+        try await run("clone", "--quiet", "--branch=main", remotePath, path)
+        try Data(string.utf8).write(to: other.appending(path: name))
+        try await run("-C", path, "add", name)
+        try await run(
+          "-C", path, "-c", "user.name=Other", "-c", "user.email=other@example.com",
+          "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "change \(name)")
+        if let tag { try await run("-C", path, "tag", tag) }
+        try await run("-C", path, "push", "--quiet", "--tags", "origin", "main")
+        return try await run("-C", path, "rev-parse", "HEAD")[0]
       }
 
       func write(_ string: String, to name: String) throws {
@@ -226,6 +262,26 @@ import Testing
       try await fixture.git.push()
       try await fixture.git.pushTags()
       #expect(try await fixture.run("config", "--local", "--list") == config)
+    }
+
+    @Test(arguments: Backend.allCases) func fetch(_ backend: Backend) async throws {
+      let fixture = try await Fixture()
+      let git = backend.implementation(fixture.directory).create()
+      let first = try await fixture.run("rev-parse", "HEAD")
+      let second = try await fixture.commitToRemote("two", to: "file", tag: "v2")
+
+      try await git.fetch()
+      #expect(try await fixture.run("rev-parse", "origin/main") == [second])
+      #expect(try await fixture.run("rev-parse", "HEAD") == first)
+      #expect(try await fixture.run("status", "--porcelain") == [])
+      #expect(try await git.tags() == ["v2"])
+      // Again, with nothing to do.
+      try await git.fetch()
+
+      try await fixture.run("remote", "remove", "origin")
+      try await fixture.run("remote", "add", "origin", "/does/not/exist")
+      let error = try await #require(throws: GitCommandError.self) { try await git.fetch() }
+      #expect(error.arguments == ["fetch"])
     }
 
     @Test func refusedPushesFail() async throws {
