@@ -56,10 +56,4 @@ struct GitCommandErrorTests {
       try await failedPush { .subProcess(directory: $0, suppressStandardErr: true) }
     }
   #endif
-
-  #if os(macOS)
-    @Test func aFailedCommandHasWhatGitSaidWithProcess() async throws {
-      try await failedPush { .outOfProcess(directory: $0, suppressStandardErr: true) }
-    }
-  #endif
 }

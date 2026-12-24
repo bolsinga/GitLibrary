@@ -14,17 +14,11 @@ import Testing
   /// Each of the implementations, which must do the same.
   enum Backend: CaseIterable {
     case inProcess
-    #if os(macOS)
-      case outOfProcess
-    #endif
     case subProcess
 
     func implementation(_ directory: URL) -> Implementation {
       switch self {
       case .inProcess: .inProcess(directory: directory)
-      #if os(macOS)
-        case .outOfProcess: .outOfProcess(directory: directory, suppressStandardErr: true)
-      #endif
       case .subProcess: .subProcess(directory: directory, suppressStandardErr: true)
       }
     }

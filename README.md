@@ -1,4 +1,4 @@
-Swift Library that wraps git in a concurrency aware API. It uses either Foundation's Process or Swift's Subprocess to run git, or [libgit2](https://libgit2.org) to work in process, without git installed.
+Swift Library that wraps git in a concurrency aware API. It uses either Swift's Subprocess to run git, or [libgit2](https://libgit2.org) to work in process, without git installed.
 
 ```swift
 let implementation = Implementation.inProcess(directory: directory) { url in
