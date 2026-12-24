@@ -24,9 +24,9 @@ extension Implementation {
       case .inProcess(_, let credentials):
         try await GitLibGit2(directory: directory, credentials: credentials)
           .clone(from: url, arguments: arguments)
-      case .subProcess(_, let suppressStandardErr):
+      case .subProcess:
         // The directory may not exist, so git cannot be run in it.
-        _ = try await SubProcess(directory: parent, suppressStandardErr: suppressStandardErr)
+        _ = try await SubProcess(directory: parent)
           .implementation.git(arguments) { GitError.clone($0) }
       }
     } catch let error as GitCommandError {
@@ -40,7 +40,7 @@ extension Implementation {
 
   private var directory: URL {
     switch self {
-    case .inProcess(let directory, _), .subProcess(let directory, _):
+    case .inProcess(let directory, _), .subProcess(let directory):
       directory
     }
   }
