@@ -274,11 +274,16 @@ final class LibGit2 {
     try Self.string { git_branch_upstream_remote(&$0, repository, branch) }
   }
 
-  /// The push of the current branch to its upstream, which must have the same name.
-  func currentBranchPush() throws -> Transfer {
+  private func requireCurrentBranch() throws -> String {
     guard let branch = try currentBranch() else {
       throw LibGit2Error(message: "You are not currently on a branch")
     }
+    return branch
+  }
+
+  /// The push of the current branch to its upstream, which must have the same name.
+  func currentBranchPush() throws -> Transfer {
+    let branch = try requireCurrentBranch()
     let upstream = try Self.string { git_branch_upstream_merge(&$0, repository, branch) }
     guard upstream == branch else {
       throw LibGit2Error(message: "The upstream of '\(branch)' does not have the same name")
@@ -307,7 +312,15 @@ final class LibGit2 {
 
   /// The fetch of what the default remote is configured to.
   func defaultFetch() throws -> Transfer {
-    let name = defaultRemote()
+    try fetch(from: defaultRemote())
+  }
+
+  /// The fetch for a pull, which needs the current branch to have an upstream.
+  func upstreamFetch() throws -> Transfer {
+    try fetch(from: try remote(of: try requireCurrentBranch()))
+  }
+
+  private func fetch(from name: String) throws -> Transfer {
     let remote = try Self.make { git_remote_lookup(&$0, repository, name) }
     defer { git_remote_free(remote) }
     let url = git_remote_url(remote).map { String(cString: $0) }
@@ -402,6 +415,35 @@ final class LibGit2 {
       options.follow_redirects = $1
       return git_remote_fetch(remote, nil, &options, nil)
     }
+  }
+
+  /// Moves the current branch, and the files, to its upstream as it was last fetched. Fails if the
+  /// branch has commits that its upstream does not, or if this would lose changes.
+  func fastForward() throws {
+    let name = try requireCurrentBranch()
+    let branch = try Self.make { git_reference_lookup(&$0, repository, name) }
+    defer { git_reference_free(branch) }
+    let upstream = try Self.make { git_branch_upstream(&$0, branch) }
+    defer { git_reference_free(upstream) }
+
+    let commit = try commit(String(cString: git_reference_name(upstream)))
+    defer { git_object_free(commit) }
+    var ahead = 0
+    var behind = 0
+    try Self.check(
+      git_graph_ahead_behind(
+        &ahead, &behind, repository, git_reference_target(branch), git_object_id(commit)))
+    guard behind > 0 else { return }
+    guard ahead == 0 else {
+      throw LibGit2Error(
+        code: GIT_ENONFASTFORWARD.rawValue, message: "Not possible to fast-forward")
+    }
+
+    try checkoutFiles(of: commit)
+    let moved = try Self.make {
+      git_reference_set_target(&$0, branch, git_object_id(commit), "pull --ff-only: Fast-forward")
+    }
+    git_reference_free(moved)
   }
 }
 

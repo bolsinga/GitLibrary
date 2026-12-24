@@ -284,6 +284,78 @@ import Testing
       #expect(error.arguments == ["fetch"])
     }
 
+    @Test(arguments: Backend.allCases) func pull(_ backend: Backend) async throws {
+      let fixture = try await Fixture()
+      let git = backend.implementation(fixture.directory).create()
+      // With nothing to do.
+      try await git.pull()
+
+      try fixture.write("mine", to: "untracked")
+      let second = try await fixture.commitToRemote("two", to: "file")
+      try await git.pull()
+      #expect(try await fixture.run("rev-parse", "HEAD") == [second])
+      #expect(try await fixture.run("rev-parse", "--abbrev-ref", "HEAD") == ["main"])
+      #expect(try await git.show(commit: "HEAD", path: "file") == Data("two".utf8))
+      #expect(try await fixture.run("status", "--porcelain") == ["?? untracked"])
+
+      // Changes to other files, staged or not, are kept.
+      try fixture.write("staged", to: "staged")
+      try await fixture.run("add", "staged")
+      try fixture.write("changed", to: "file")
+      let third = try await fixture.commitToRemote("new", to: "new")
+      try await git.pull()
+      #expect(try await fixture.run("rev-parse", "HEAD") == [third])
+      #expect(
+        try await fixture.run("status", "--porcelain") == [
+          " M file", "A  staged", "?? untracked",
+        ])
+
+      // Commits here are fine when there is nothing to pull.
+      try await fixture.run("commit", "--quiet", "-m", "staged")
+      let mine = try await fixture.run("rev-parse", "HEAD")
+      try await git.pull()
+      #expect(try await fixture.run("rev-parse", "HEAD") == mine)
+    }
+
+    @Test(arguments: Backend.allCases) func pullsThatCannotFastForwardFail(_ backend: Backend)
+      async throws
+    {
+      let fixture = try await Fixture()
+      let git = backend.implementation(fixture.directory).create()
+      let first = try await fixture.run("rev-parse", "HEAD")
+
+      // It would lose a change to a file, and then an untracked file.
+      try fixture.write("changed", to: "file")
+      let second = try await fixture.commitToRemote("two", to: "file")
+      await #expect(throws: GitCommandError.self) { try await git.pull() }
+      #expect(try await fixture.run("rev-parse", "HEAD") == first)
+      #expect(try await fixture.run("rev-parse", "origin/main") == [second])
+      #expect(try await fixture.run("status", "--porcelain") == [" M file"])
+      try await fixture.run("checkout", "--quiet", "file")
+      _ = try await fixture.commitToRemote("theirs", to: "new")
+      try fixture.write("mine", to: "new")
+      await #expect(throws: GitCommandError.self) { try await git.pull() }
+      #expect(try await fixture.run("status", "--porcelain") == ["?? new"])
+      try fixture.remove("new")
+
+      // Each has a commit that the other does not.
+      try fixture.write("mine", to: "mine")
+      try await fixture.run("add", "mine")
+      try await fixture.run("commit", "--quiet", "-m", "mine")
+      let mine = try await fixture.run("rev-parse", "HEAD")
+      let error = try await #require(throws: GitCommandError.self) { try await git.pull() }
+      #expect(error.arguments == ["pull", "--ff-only"])
+      #expect(error.standardError.contains("ossible to fast-forward"))
+      #expect(try await fixture.run("rev-parse", "HEAD") == mine)
+      #expect(try await fixture.run("status", "--porcelain") == [])
+
+      // There is no upstream, and then no branch.
+      try await fixture.run("checkout", "--quiet", "-b", "branch")
+      await #expect(throws: GitCommandError.self) { try await git.pull() }
+      try await fixture.run("checkout", "--quiet", "--detach")
+      await #expect(throws: GitCommandError.self) { try await git.pull() }
+    }
+
     @Test func refusedPushesFail() async throws {
       let fixture = try await Fixture()
       // A tag that the remote has elsewhere.

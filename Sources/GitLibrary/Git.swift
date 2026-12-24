@@ -30,6 +30,11 @@ public protocol Git: Sendable {
   /// branch or file here, only what is known of the remote's.
   func fetch() async throws
 
+  /// Fetches, and then moves the current branch forward to its upstream. This fails, having only
+  /// fetched, if the branch has commits that its upstream does not, or if it would lose changes to
+  /// files. It never merges or rebases.
+  func pull() async throws
+
   func gc() async throws
 
   func diff() async throws
@@ -75,6 +80,10 @@ extension Git {
 
   public func fetch() async throws {
     try await implementation.git(["fetch"]) { GitError.fetch($0) }
+  }
+
+  public func pull() async throws {
+    try await implementation.git(["pull", "--ff-only"]) { GitError.pull($0) }
   }
 
   public func gc() async throws {
