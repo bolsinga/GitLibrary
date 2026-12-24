@@ -417,6 +417,21 @@ final class LibGit2 {
     }
   }
 
+  static func clone(from url: URL, to directory: URL, credentials: GitCredentials?) throws {
+    try initialized.get()
+    var options = git_clone_options()
+    try check(git_clone_options_init(&options, UInt32(GIT_CLONE_OPTIONS_VERSION)))
+
+    var repository: OpaquePointer?
+    defer { git_repository_free(repository) }
+    try withRemote(url.withoutPassword.absoluteString, credentials: credentials) {
+      options.fetch_opts.callbacks = $0
+      options.fetch_opts.follow_redirects = $1
+      return git_clone(
+        &repository, url.absoluteString, directory.path(percentEncoded: false), &options)
+    }
+  }
+
   /// Moves the current branch, and the files, to its upstream as it was last fetched. Fails if the
   /// branch has commits that its upstream does not, or if this would lose changes.
   func fastForward() throws {

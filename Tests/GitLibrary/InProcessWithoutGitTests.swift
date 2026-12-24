@@ -63,6 +63,21 @@ struct InProcessWithoutGitTests {
       var id = git_oid()
       #expect(git_reference_name_to_id(&id, remote, name) == 0)
     }
+
+    try #require(git_repository_set_head(remote, "refs/heads/branch") == 0)
+    let clone = root.appending(path: "clone", directoryHint: .isDirectory)
+    let cloned = try await Implementation.inProcess(directory: clone).clone(from: remoteDirectory)
+    #expect(try Data(contentsOf: clone.appending(path: "file")) == Data("one".utf8))
+    #expect(try await cloned.tags() == ["v1"])
+
+    try Data("two".utf8).write(to: directory.appending(path: "file"))
+    try await git.add("file")
+    try await git.commit("second")
+    try await git.push()
+    try await cloned.fetch()
+    #expect(try Data(contentsOf: clone.appending(path: "file")) == Data("one".utf8))
+    try await cloned.pull()
+    #expect(try Data(contentsOf: clone.appending(path: "file")) == Data("two".utf8))
   }
 }
 
