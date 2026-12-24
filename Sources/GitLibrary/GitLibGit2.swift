@@ -81,24 +81,44 @@ actor GitLibGit2: Git {
   }
 
   func push() async throws {
-    try await push(["push"], errorBuilder: GitError.push) { try $0.currentBranchPush() }
+    try await transfer(
+      ["push"],
+      plan: { git in try git.currentBranchPush() },
+      run: { git, push, login in try git.push(push, credentials: login) },
+      errorBuilder: GitError.push)
   }
 
   func pushTags() async throws {
-    try await push(["push", "--tags"], errorBuilder: GitError.pushTags) { try $0.tagsPush() }
+    try await transfer(
+      ["push", "--tags"],
+      plan: { git in try git.tagsPush() },
+      run: { git, push, login in try git.push(push, credentials: login) },
+      errorBuilder: GitError.pushTags)
   }
 
-  /// Finds what to push, gets the credentials for where it goes, and then pushes it. libgit2 asks for
-  /// credentials in the middle of a push, where it is not possible to wait for them.
-  private func push(
-    _ arguments: [String], errorBuilder: (Int32) -> any Error, _ push: (LibGit2) throws -> Push
+  func fetch() async throws {
+    try await transfer(
+      ["fetch"],
+      plan: { git in try git.defaultFetch() },
+      run: { git, fetch, login in try git.fetch(fetch, credentials: login) },
+      errorBuilder: GitError.fetch)
+  }
+
+  /// Calls `plan` for what to push or fetch, gets the credentials for where that is, and then calls
+  /// `run` with both. libgit2 asks for credentials in the middle of these, where it is not possible to
+  /// wait for them.
+  private func transfer(
+    _ arguments: [String],
+    plan: (LibGit2) throws -> Transfer,
+    run: (LibGit2, Transfer, GitCredentials?) throws -> Void,
+    errorBuilder: (Int32) -> any Error
   ) async throws {
-    let push = try perform(arguments, errorBuilder: errorBuilder, push)
+    let transfer = try perform(arguments, errorBuilder: errorBuilder, plan)
     var login: GitCredentials?
-    if let credentials, let url = push.loginURL {
+    if let credentials, let url = transfer.loginURL {
       login = try await credentials(url)
     }
-    try perform(arguments, errorBuilder: errorBuilder) { try $0.push(push, credentials: login) }
+    try perform(arguments, errorBuilder: errorBuilder) { git in try run(git, transfer, login) }
   }
 
   func diff() throws {

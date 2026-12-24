@@ -26,6 +26,10 @@ public protocol Git: Sendable {
 
   func pushTags() async throws
 
+  /// Gets what is new from the remote of the current branch, or else from `origin`. This changes no
+  /// branch or file here, only what is known of the remote's.
+  func fetch() async throws
+
   func gc() async throws
 
   func diff() async throws
@@ -67,6 +71,10 @@ extension Git {
 
   public func pushTags() async throws {
     try await implementation.git(["push", "--tags"]) { GitError.pushTags($0) }
+  }
+
+  public func fetch() async throws {
+    try await implementation.git(["fetch"]) { GitError.fetch($0) }
   }
 
   public func gc() async throws {

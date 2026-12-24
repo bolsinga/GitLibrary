@@ -259,7 +259,7 @@ final class LibGit2 {
     return try Self.string { git_describe_format(&$0, result, &format) }
   }
 
-  // MARK: - Pushing
+  // MARK: - Remotes
 
   /// The full name of the branch that is checked out, or nil when HEAD is detached.
   private func currentBranch() throws -> String? {
@@ -275,7 +275,7 @@ final class LibGit2 {
   }
 
   /// The push of the current branch to its upstream, which must have the same name.
-  func currentBranchPush() throws -> Push {
+  func currentBranchPush() throws -> Transfer {
     guard let branch = try currentBranch() else {
       throw LibGit2Error(message: "You are not currently on a branch")
     }
@@ -286,51 +286,64 @@ final class LibGit2 {
     return try push(of: ["\(branch):\(branch)"], to: try remote(of: branch))
   }
 
-  /// The push of every tag to the remote of the current branch, or else to `origin`.
-  func tagsPush() throws -> Push {
-    let remote = (try? currentBranch().map { try remote(of: $0) }) ?? "origin"
-    return try push(of: try tags().map { "refs/tags/\($0):refs/tags/\($0)" }, to: remote)
+  /// The remote of the current branch, or else `origin`.
+  private func defaultRemote() -> String {
+    (try? currentBranch().map { try remote(of: $0) }) ?? "origin"
   }
 
-  private func push(of refspecs: [String], to name: String) throws -> Push {
+  /// The push of every tag to the default remote.
+  func tagsPush() throws -> Transfer {
+    try push(of: try tags().map { "refs/tags/\($0):refs/tags/\($0)" }, to: defaultRemote())
+  }
+
+  private func push(of refspecs: [String], to name: String) throws -> Transfer {
     // With nothing to push, it does not matter if there is a remote.
-    guard !refspecs.isEmpty else { return Push(refspecs: [], remote: name, url: nil) }
+    guard !refspecs.isEmpty else { return Transfer(refspecs: [], remote: name, url: nil) }
     let remote = try Self.make { git_remote_lookup(&$0, repository, name) }
     defer { git_remote_free(remote) }
     let url = (git_remote_pushurl(remote) ?? git_remote_url(remote)).map { String(cString: $0) }
-    return Push(refspecs: refspecs, remote: name, url: url.flatMap { URL(string: $0) })
+    return Transfer(refspecs: refspecs, remote: name, url: url.flatMap { URL(string: $0) })
   }
 
-  /// What the callbacks of a push use.
-  private struct PushState {
+  /// The fetch of what the default remote is configured to.
+  func defaultFetch() throws -> Transfer {
+    let name = defaultRemote()
+    let remote = try Self.make { git_remote_lookup(&$0, repository, name) }
+    defer { git_remote_free(remote) }
+    let url = git_remote_url(remote).map { String(cString: $0) }
+    return Transfer(refspecs: [], remote: name, url: url.flatMap { URL(string: $0) })
+  }
+
+  /// What the callbacks of a remote use.
+  private struct RemoteState {
     let credentials: GitCredentials?
     var sentCredentials = false
     var refusedCredentials = false
-    /// The references that the remote refused, and why.
+    /// The references that the remote refused in a push, and why.
     var refusals: [String] = []
   }
 
-  /// Throws if the remote refuses any of `push`.
-  func push(_ push: Push, credentials: GitCredentials?) throws {
-    guard !push.refspecs.isEmpty else { return }
-
-    let remote = try Self.make { git_remote_lookup(&$0, repository, push.remote) }
-    defer { git_remote_free(remote) }
-
-    var options = git_push_options()
-    try Self.check(git_push_options_init(&options, UInt32(GIT_PUSH_OPTIONS_VERSION)))
-    options.callbacks.push_update_reference = { name, status, payload in
+  /// Calls `body`, which uses the remote named `name`, with the callbacks and the redirects for it to
+  /// use. Throws if the remote refuses anything.
+  private static func withRemote(
+    _ name: String, credentials: GitCredentials?,
+    _ body: (git_remote_callbacks, git_remote_redirect_t) -> Int32
+  ) throws {
+    var callbacks = git_remote_callbacks()
+    try check(git_remote_init_callbacks(&callbacks, UInt32(GIT_REMOTE_CALLBACKS_VERSION)))
+    callbacks.push_update_reference = { name, status, payload in
       guard let name, let status, let payload else { return 0 }
-      payload.assumingMemoryBound(to: PushState.self).pointee.refusals
+      payload.assumingMemoryBound(to: RemoteState.self).pointee.refusals
         .append("\(String(cString: name)): \(String(cString: status))")
       return 0
     }
+    var redirects = GIT_REMOTE_REDIRECT_INITIAL
     if credentials != nil {
       // By default a remote may redirect to another host, which would get the credentials. This still
       // allows a redirect to the same host.
-      options.follow_redirects = GIT_REMOTE_REDIRECT_NONE
-      options.callbacks.credentials = { out, _, _, allowed, payload in
-        guard let state = payload?.assumingMemoryBound(to: PushState.self),
+      redirects = GIT_REMOTE_REDIRECT_NONE
+      callbacks.credentials = { out, _, _, allowed, payload in
+        guard let state = payload?.assumingMemoryBound(to: RemoteState.self),
           let credentials = state.pointee.credentials,
           allowed & GIT_CREDENTIAL_USERPASS_PLAINTEXT.rawValue != 0
         else { return GIT_PASSTHROUGH.rawValue }
@@ -345,37 +358,70 @@ final class LibGit2 {
       }
     }
 
-    var state = PushState(credentials: credentials)
+    var state = RemoteState(credentials: credentials)
     let code = withUnsafeMutablePointer(to: &state) { state in
-      options.callbacks.payload = UnsafeMutableRawPointer(state)
-      return Self.withStrings(push.refspecs) { refspecs in
-        ignoringBrokenPipes { git_remote_push(remote, &refspecs, &options) }
-      }
+      callbacks.payload = UnsafeMutableRawPointer(state)
+      return ignoringBrokenPipes { body(callbacks, redirects) }
     }
     guard !state.refusedCredentials else {
       throw LibGit2Error(
-        code: GIT_EAUTH.rawValue, message: "'\(push.remote)' did not accept the credentials")
+        code: GIT_EAUTH.rawValue, message: "'\(name)' did not accept the credentials")
     }
-    try Self.check(code)
+    try check(code)
     guard state.refusals.isEmpty else {
       throw LibGit2Error(message: state.refusals.joined(separator: "\n"))
     }
   }
+
+  /// Throws if the remote refuses any of `push`.
+  func push(_ push: Transfer, credentials: GitCredentials?) throws {
+    guard !push.refspecs.isEmpty else { return }
+
+    let remote = try Self.make { git_remote_lookup(&$0, repository, push.remote) }
+    defer { git_remote_free(remote) }
+
+    var options = git_push_options()
+    try Self.check(git_push_options_init(&options, UInt32(GIT_PUSH_OPTIONS_VERSION)))
+    try Self.withStrings(push.refspecs) { refspecs in
+      try Self.withRemote(push.remote, credentials: credentials) {
+        options.callbacks = $0
+        options.follow_redirects = $1
+        return git_remote_push(remote, &refspecs, &options)
+      }
+    }
+  }
+
+  func fetch(_ fetch: Transfer, credentials: GitCredentials?) throws {
+    let remote = try Self.make { git_remote_lookup(&$0, repository, fetch.remote) }
+    defer { git_remote_free(remote) }
+
+    var options = git_fetch_options()
+    try Self.check(git_fetch_options_init(&options, UInt32(GIT_FETCH_OPTIONS_VERSION)))
+    try Self.withRemote(fetch.remote, credentials: credentials) {
+      options.callbacks = $0
+      options.follow_redirects = $1
+      return git_remote_fetch(remote, nil, &options, nil)
+    }
+  }
 }
 
-/// What to push, and where.
-struct Push {
+/// What to push or fetch, and where.
+struct Transfer {
+  /// These are empty for a fetch of what the remote is configured to.
   let refspecs: [String]
   /// The name of the remote.
   let remote: String
   let url: URL?
 
   /// The URL of the remote when it is one that credentials can be given to.
+  var loginURL: URL? { url?.loginURL }
+}
+
+extension URL {
+  /// This, when it is one that credentials can be given to.
   var loginURL: URL? {
-    guard let scheme = url?.scheme?.lowercased(), ["http", "https"].contains(scheme) else {
-      return nil
-    }
-    return url
+    guard let scheme = scheme?.lowercased(), ["http", "https"].contains(scheme) else { return nil }
+    return self
   }
 }
 
